@@ -16,6 +16,7 @@ import { initSnowEngine, setSnowActiveScreen } from './snow-engine.js';
 import { initRunnerEngine, setRunnerActiveScreen } from './runner-engine.js';
 import { initHalloweenEngine, setHalloweenActiveScreen } from './halloween-engine.js';
 import { initChristmasEngine, setChristmasActiveScreen } from './christmas-engine.js';
+import { initSoldOutEngine, setSoldOutActiveScreen } from './sold-out-engine.js';
 import { renderDefaultMenuHTML } from './default-menu-data.js';
 import {
   resolvePlayableMediaUrl,
@@ -115,6 +116,9 @@ export function initTVDashboard() {
 
         <!-- 3. Clean 'Speisekarte' Platzhalter (100% SVG-frei) -->
         <div id="fullscreen-default-menu" class="fullscreen-media fullscreen-default-wrapper" style="display:none;"></div>
+
+        <!-- 3b. Heute nicht da: rot durchgestrichene Gerichte (Liste im Admin-Panel) -->
+        <div class="elite-soldout-layer"></div>
 
         <!-- 4. Schneefall (überlagert Video und Bild, auf allen TVs gleichzeitig) -->
         <div class="elite-snow-layer"></div>
@@ -283,6 +287,7 @@ export function initTVDashboard() {
   initRunnerEngine(fullscreenView, currentAssignedScreen);
   initHalloweenEngine(fullscreenView, currentAssignedScreen);
   initChristmasEngine(fullscreenView, currentAssignedScreen);
+  initSoldOutEngine(fullscreenView, currentAssignedScreen);
 
   // State-Abonnement
   subscribeToState((state) => {
@@ -470,6 +475,7 @@ export function enterFullscreenMode(screenNumber) {
   setRunnerActiveScreen(num);
   setHalloweenActiveScreen(num);
   setChristmasActiveScreen(num);
+  setSoldOutActiveScreen(num);
   setTvView('vollbild');
   console.log(`📺 [Elite Systems] Bildschirm ${num} im Vollbild-Modus gestartet.`);
 }
@@ -492,6 +498,7 @@ export function exitFullscreenMode() {
   setRunnerActiveScreen(null);
   setHalloweenActiveScreen(null);
   setChristmasActiveScreen(null);
+  setSoldOutActiveScreen(null);
   setTvView('übersicht');
 
   // Kacheln neu rendern, damit Thumbnail-Videos wieder starten
@@ -510,6 +517,10 @@ export function exitFullscreenMode() {
  */
 async function updateFullscreenMedia(state) {
   if (!currentAssignedScreen) return;
+
+  // Effekte für diesen TV im Admin ausgeschaltet: Schnee, Läufer, Halloween und Weihnachten ausblenden
+  const effectsOff = (state.settings?.effectsOffScreens || []).map(String).includes(String(currentAssignedScreen));
+  document.getElementById('tv-fullscreen-view')?.classList.toggle('effects-off', effectsOff);
 
   const videoEl = document.getElementById('fullscreen-menu-video');
   const imgEl = document.getElementById('fullscreen-menu-image');

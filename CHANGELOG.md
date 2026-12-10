@@ -7,6 +7,15 @@ Das Admin-Panel öffnet sich auf dem Handy unter derselben Adresse wie die TVs.
 
 ---
 
+## 10.12.2026 – Heute nicht da, Effekte pro TV
+
+- ❌ Neuer Bereich **„Heute nicht da“** ganz oben im Handy-Admin: Gericht antippen, dann ist es auf den TVs abgedunkelt und rot durchgestrichen. Nochmal antippen = wieder da, „Alles wieder da“ nimmt alle Striche weg.
+  - 41 Gerichte: Burger (TV 6), Pommes, Fingerfood und Dips (TV 5), Getränke und Extras (TV 4)
+  - Chili-Cheesepommes werden auch im Hinweis unter den Burgern gestrichen
+  - TV 3 (große Menü-Anzeigen) und die wechselnden Bilder links bleiben bewusst ohne Striche
+  - Die Speisekarten sind Videos, deshalb sind die Stellen ausgemessen (`src/sold-out-data.js`). Bekommt ein TV ein neues Video, zeigt er keine Striche mehr, bis die Stellen dort neu ausgemessen sind.
+- 📺 Neue Karte **„Effekte pro TV“** im Handy-Admin: Schalter für TV 1–6. Aus = auf diesem TV keine GIFs, kein Schnee und keine Deko, die Speisekarte läuft normal weiter.
+
 ## 05.11.2026 – Weihnachten
 
 - 🎄 Neuer Effekt **Weihnachten** auf allen 6 TVs (`src/christmas-engine.js`):

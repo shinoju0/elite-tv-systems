@@ -147,6 +147,8 @@ export const DEFAULT_STATE = {
     lastGonTestTrigger: 0,
     halloweenEnabled: true,    // Netze, Kürbisse und Spinnen auf allen TVs (Admin-Schalter)
     christmasEnabled: false,   // Weihnachts-Deko und Dauerschnee auf allen TVs (Admin-Schalter)
+    effectsOffScreens: [],     // TV-Nummern, auf denen keine Effekte laufen (Admin „Effekte pro TV“)
+    soldOut: [],               // „Heute nicht da“: Kennungen aus sold-out-data.js, auf den TVs rot durchgestrichen
     lastReloadTrigger: 0
   },
   screens: {

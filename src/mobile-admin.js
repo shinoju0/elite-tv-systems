@@ -15,6 +15,7 @@ import { getState, subscribeToState, updateState, updateScreenMedia, resetScreen
 import { uploadMediaFile } from './image-compressor.js';
 import { RUNNERS, findRunInProgress } from './runner-engine.js';
 import { resolvePlayableMediaUrl, isGoogleDriveUrl } from './url-resolver.js';
+import { SOLD_OUT_GROUPS } from './sold-out-data.js';
 
 
 // Physische Zuordnung der 6 TVs (Theken-Positionen)
@@ -106,10 +107,36 @@ export function initMobileAdmin() {
         </header>
 
         <main class="mobile-scroll-content">
+          <!-- Heute nicht da: Gerichte auf den TVs rot durchstreichen -->
+          <div class="mobile-section-header">
+            <span class="mobile-eyebrow">SPEISEKARTE</span>
+            <h3 class="mobile-section-title">Heute nicht da</h3>
+          </div>
+          <div class="mobile-card apple-glass mb-6">
+            <span class="setting-caption soldout-intro">Gericht antippen, dann ist es auf den TVs rot durchgestrichen. Nochmal antippen, dann ist es wieder da.</span>
+            <div id="mobile-soldout-summary" class="soldout-summary">Alles da</div>
+            <div id="mobile-soldout-list" class="soldout-list">${renderSoldOutList()}</div>
+            <button id="mobile-soldout-reset" class="apple-btn-secondary w-full soldout-reset">Alles wieder da</button>
+          </div>
+
           <!-- Globale Steuerung Sektion -->
           <div class="mobile-section-header">
             <span class="mobile-eyebrow">LIVE SIGNAGE STEUERUNG</span>
             <h3 class="mobile-section-title">Globale Effekte</h3>
+          </div>
+
+          <!-- Effekte pro TV: aus = auf diesem TV keine GIFs, kein Schnee, keine Deko -->
+          <div class="mobile-card apple-glass mb-6">
+            <span class="setting-title">📺 Effekte pro TV</span>
+            <span class="setting-caption">Aus = auf diesem TV keine GIFs, kein Schnee und keine Deko. Die Speisekarte läuft normal weiter.</span>
+            ${[1, 2, 3, 4, 5, 6].map(n => `
+            <div class="mobile-setting-row effects-tv-row">
+              <span class="setting-title">TV ${n}</span>
+              <label class="ios-switch">
+                <input type="checkbox" class="mobile-effects-tv-toggle" data-screen="${n}" checked />
+                <span class="ios-switch-slider"></span>
+              </label>
+            </div>`).join('')}
           </div>
 
           <!-- Weihnachten: Deko und Dauerschnee auf allen TVs, aus = wieder nur Goku & Co. -->
@@ -462,6 +489,36 @@ function setupDashboardEvents() {
     }
   });
 
+  document.getElementById('mobile-soldout-list')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.soldout-item');
+    if (!btn) return;
+    const id = btn.dataset.id;
+    const current = getSoldOut(getState());
+    const isOut = current.includes(id);
+    const next = isOut ? current.filter(x => x !== id) : current.concat(id);
+    updateSoldOutControls(next);
+    const ok = await updateState({ settings: { soldOut: next } });
+    if (ok) showToast(isOut ? `${btn.dataset.name} ist wieder da` : `${btn.dataset.name} durchgestrichen`);
+    else updateSoldOutControls(getSoldOut(getState()));
+  });
+
+  document.getElementById('mobile-soldout-reset')?.addEventListener('click', async () => {
+    if (!getSoldOut(getState()).length) return;
+    updateSoldOutControls([]);
+    const ok = await updateState({ settings: { soldOut: [] } });
+    if (ok) showToast('Alles wieder da – keine Striche mehr');
+    else updateSoldOutControls(getSoldOut(getState()));
+  });
+
+  document.querySelectorAll('.mobile-effects-tv-toggle').forEach(toggle => toggle.addEventListener('change', async (e) => {
+    const n = Number(e.target.dataset.screen);
+    const off = (getState().settings?.effectsOffScreens || []).map(Number).filter(x => x !== n);
+    if (!e.target.checked) off.push(n);
+    const ok = await updateState({ settings: { effectsOffScreens: off.sort() } });
+    if (ok) showToast(e.target.checked ? `Effekte auf TV ${n} an` : `Effekte auf TV ${n} aus – nur noch Speisekarte`);
+    else e.target.checked = !e.target.checked;
+  }));
+
   document.getElementById('mobile-christmas-toggle')?.addEventListener('change', async (e) => {
     const ok = await updateState({
       settings: { christmasEnabled: e.target.checked }
@@ -581,6 +638,48 @@ function updateMobileDashboardControls(state) {
   if (christmasToggle) {
     christmasToggle.checked = settings.christmasEnabled === true;
   }
+  const effectsOff = (settings.effectsOffScreens || []).map(Number);
+  document.querySelectorAll('.mobile-effects-tv-toggle').forEach(toggle => {
+    toggle.checked = !effectsOff.includes(Number(toggle.dataset.screen));
+  });
+  updateSoldOutControls(getSoldOut(state));
+}
+
+/** Abgehakte Gerichte aus dem Zustand (settings.soldOut), nur bekannte Kennungen */
+function getSoldOut(state) {
+  const list = state?.settings?.soldOut;
+  return Array.isArray(list) ? list : [];
+}
+
+/** Liste „Heute nicht da“: alle Gerichte nach Gruppen, je ein großer Knopf */
+function renderSoldOutList() {
+  return SOLD_OUT_GROUPS.map(group => `
+    <div class="soldout-group">
+      <span class="soldout-group-title">${group.title}</span>
+      ${group.items.map(item => `
+        <button type="button" class="soldout-item" data-id="${item.id}" data-name="${item.name}" aria-pressed="false">
+          <span class="soldout-name">${item.name}</span>
+          <span class="soldout-state">Da</span>
+        </button>`).join('')}
+    </div>`).join('');
+}
+
+function updateSoldOutControls(soldOut) {
+  const out = new Set(soldOut);
+  document.querySelectorAll('#mobile-soldout-list .soldout-item').forEach(btn => {
+    const isOut = out.has(btn.dataset.id);
+    btn.classList.toggle('is-out', isOut);
+    btn.setAttribute('aria-pressed', String(isOut));
+    btn.querySelector('.soldout-state').textContent = isOut ? '✕ Nicht da' : 'Da';
+  });
+  const summary = document.getElementById('mobile-soldout-summary');
+  if (summary) {
+    const names = SOLD_OUT_GROUPS.flatMap(g => g.items).filter(i => out.has(i.id)).map(i => i.name);
+    summary.textContent = names.length ? `Durchgestrichen: ${names.join(', ')}` : 'Alles da';
+    summary.classList.toggle('has-out', names.length > 0);
+  }
+  const reset = document.getElementById('mobile-soldout-reset');
+  if (reset) reset.disabled = out.size === 0;
 }
 
 /**
