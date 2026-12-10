@@ -26,6 +26,17 @@ const REQUEST_TIMEOUT_MS = 10 * 1000;
 const SESSION_PIN_KEY = 'elite_admin_pin';
 const DEVICE_ID_KEY = 'elite_tv_device_id';
 const ASSIGNED_SCREEN_KEY = 'elite_tv_assigned_screen';
+// Warum diese Seite gestartet ist (nacht/update/admin), leer = ungeplant (Absturz,
+// Neustart des TVs oder Hand). sessionStorage überlebt nur ein geplantes Neuladen.
+const START_REASON = (() => {
+  try {
+    const reason = sessionStorage.getItem('elite_tv_reload_reason') || '';
+    sessionStorage.removeItem('elite_tv_reload_reason');
+    return reason;
+  } catch (err) {
+    return '';
+  }
+})();
 
 let reportAsTv = false;
 let tvView = 'übersicht';
@@ -90,7 +101,8 @@ function getStateUrl() {
     sponge: String(lastEffectRuns.sponge),
     gon: String(lastEffectRuns.gon),
     snow: String(lastEffectRuns.snow),
-    stalls: String(videoHealth.stalls)
+    stalls: String(videoHealth.stalls),
+    start: START_REASON
   });
   return `${API_STATE}?${params}`;
 }

@@ -7,6 +7,11 @@ Das Admin-Panel öffnet sich auf dem Handy unter derselben Adresse wie die TVs.
 
 ---
 
+## 10.12.2026 – Abstürze: TV 5 in 1080p, Absturz-Protokoll
+
+- 🎞️ Das Video auf TV 5 lag in 4K (3840×2160) vor, alle anderen in 1080p. Die schwachen TV-Browser schaffen 4K kaum, das ist die wahrscheinlichste Ursache für die Abstürze. Es läuft jetzt in 1080p (8 statt 23 MB, optisch gleich). **Neue Videos bitte immer in 1920×1080 hochladen.**
+- 📝 Neues **Absturz-Protokoll** auf dem Server: Jeder Neustart eines TVs wird mit Zeit, TV-Nummer und Grund vermerkt. Geplant sind nächtliches Neuladen, neue Version und „Neu laden“ im Admin; alles andere zählt als „ungeplant“ (Absturz, TV aus/an). „Neues Gerät“ heißt, der Browser hat dabei auch seinen Speicher verloren. Dazu steht die Ausfallzeit vor dem Neustart drin.
+
 ## 10.12.2026 – Heute nicht da, Effekte pro TV
 
 - ❌ Neuer Bereich **„Heute nicht da“** ganz oben im Handy-Admin: Gericht antippen, dann ist es auf den TVs abgedunkelt und rot durchgestrichen. Nochmal antippen = wieder da, „Alles wieder da“ nimmt alle Striche weg.

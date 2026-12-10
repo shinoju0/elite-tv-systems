@@ -27,6 +27,7 @@ const NIGHTLY_MIN_UPTIME_MS = 2 * 60 * 60 * 1000;
 const pageStartedAt = Date.now();
 const SCRIPT_PATTERN = /\/assets\/index-[\w-]+\.js/;
 const RELOAD_HANDLED_KEY = 'elite_tv_reload_handled';
+export const RELOAD_REASON_KEY = 'elite_tv_reload_reason';
 
 function getRunningScript() {
   const script = document.querySelector('script[type="module"][src*="/assets/index-"]');
@@ -43,10 +44,10 @@ async function checkForNewVersion(runningScript) {
     if (!match) return;
     if (match[0] !== runningScript) {
       console.log(`🔄 [Elite Systems] Neue Version gefunden (${match[0]}), lade neu...`);
-      reloadWhenIdle();
+      reloadWhenIdle('update');
     } else if (isNightlyReloadDue()) {
       console.log('🔄 [Elite Systems] Nächtliches Neuladen...');
-      reloadWhenIdle();
+      reloadWhenIdle('nacht');
     }
   } catch (err) {
     // Server gerade nicht erreichbar -> nächster Versuch
@@ -76,7 +77,7 @@ function initRemoteReload() {
       return;
     }
     console.log('🔄 [Elite Systems] Neu laden per Handy-Admin...');
-    reloadWhenIdle();
+    reloadWhenIdle('admin');
   });
 }
 
@@ -84,12 +85,14 @@ function initRemoteReload() {
  * Lädt neu, sobald gerade keine Figur über den Bildschirm läuft (sonst
  * verschwindet sie mitten im Lauf). Spätestens nach 30 s wird trotzdem neu geladen.
  */
-function reloadWhenIdle(startedAt = Date.now()) {
+function reloadWhenIdle(reason, startedAt = Date.now()) {
   const busy = document.querySelector('.elite-runner.animating, .elite-corner.visible');
   if (busy && Date.now() - startedAt < 30 * 1000) {
-    setTimeout(() => reloadWhenIdle(startedAt), 500);
+    setTimeout(() => reloadWhenIdle(reason, startedAt), 500);
     return;
   }
+  // Geplanter Neustart: der Server soll ihn im Absturz-Protokoll nicht als Absturz zählen
+  try { sessionStorage.setItem(RELOAD_REASON_KEY, reason); } catch (err) {}
   window.location.reload();
 }
 
