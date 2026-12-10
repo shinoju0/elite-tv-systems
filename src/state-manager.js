@@ -417,7 +417,7 @@ export async function updateState(partialUpdates) {
  * @param {string|null} mediaUrl 
  * @param {'image'|'video'} mediaType 
  */
-export async function updateScreenMedia(screenNumber, mediaUrl, mediaType = 'image') {
+export async function updateScreenMedia(screenNumber, mediaUrl, mediaType = 'image', posterUrl = null) {
   const num = parseInt(screenNumber, 10);
   const screenObj = currentState.screens[num] || DEFAULT_STATE.screens[num];
   const now = Date.now();
@@ -432,6 +432,7 @@ export async function updateScreenMedia(screenNumber, mediaUrl, mediaType = 'ima
         mediaUrl: resolvedUrl,
         mediaType: mediaType || 'image',
         imageUrl: resolvedUrl, // Abwärtskompatibilität
+        posterUrl, // erstes Videobild gegen den Schwarzmoment am Schleifenende
         updatedAt: now
       }
     }

@@ -876,7 +876,7 @@ async function handleFileUpload(screenNumber, file) {
     });
 
     // Medien im globalen State & auf dem Elite-Server aktualisieren
-    const saved = await updateScreenMedia(screenNumber, result.mediaUrl, result.mediaType);
+    const saved = await updateScreenMedia(screenNumber, result.mediaUrl, result.mediaType, result.posterUrl);
 
     delete isUploading[screenNumber];
     renderMobileScreenCards(getState());

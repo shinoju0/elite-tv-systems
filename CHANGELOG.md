@@ -9,7 +9,8 @@ Das Admin-Panel öffnet sich auf dem Handy unter derselben Adresse wie die TVs.
 
 ## 10.12.2026 – Kein Schwarz mehr am Videoende
 
-- 🎬 Am Ende jedes Videos springt der TV-Browser an den Anfang und startet dabei seinen Video-Decoder neu. Dabei war das Bild kurz schwarz. Jetzt merkt sich jeder TV das erste Bild des Videos und legt es genau in diesem Moment über das Video, bis wieder ein echtes Videobild läuft (höchstens 5 s).
+- 🎬 Am Ende jedes Videos springt der TV-Browser an den Anfang und startet dabei seinen Video-Decoder neu. Dabei war das Bild kurz schwarz. Jetzt liegt genau in diesem Moment das erste Bild des Videos über dem Video, bis wieder ein echtes Videobild läuft (höchstens 5 s).
+- Das erste Bild ist eine eigene Bilddatei (`posterUrl` im Zustand), die das Handy beim Video-Upload automatisch mit erzeugt. Aus dem laufenden Video abfotografieren geht nicht: Die TV-Browser liefern dabei nur Schwarz. Für die Videos, die schon liefen, wurden die Bilder einmalig nachgereicht.
 - Rückmeldung der TVs in der Diagnose: `coverLuma` (Helligkeit des gemerkten Bildes, -1 = keins, nahe 0 = der TV liefert nur Schwarz) und `coverShown` (wie oft das Standbild eingesprungen ist).
 
 ## 10.12.2026 – Kein 4K mehr beim Upload

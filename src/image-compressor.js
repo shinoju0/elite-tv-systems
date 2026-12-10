@@ -166,8 +166,15 @@ export async function uploadMediaFile(screenNumber, file, onProgress = () => { }
     const serverUrl = await uploadToServer(screenNumber, upload, fileExt, (percent) => {
       onProgress(Math.max(60, Math.min(98, 60 + Math.round(percent * 0.38))), `Upload: ${percent}%`);
     });
+    // Erstes Bild als Datei: die TVs zeigen es am Schleifenende statt Schwarz
+    let posterUrl = null;
+    const poster = await extractFirstFrame(upload);
+    if (poster) {
+      onProgress(98, "Standbild wird gespeichert...");
+      posterUrl = await uploadToServer(screenNumber, poster, 'jpg').catch(() => null);
+    }
     onProgress(100, "Auf dem Server gespeichert!");
-    return { mediaUrl: serverUrl, mediaType: 'video' };
+    return { mediaUrl: serverUrl, mediaType: 'video', posterUrl };
   }
 
   // --- 2. BILD UPLOAD WORKFLOW ---
@@ -181,6 +188,46 @@ export async function uploadMediaFile(screenNumber, file, onProgress = () => { }
   });
 
   return { mediaUrl: imageUrl, mediaType: 'image' };
+}
+
+/**
+ * Erstes Bild eines Videos als JPEG, null wenn der Browser es nicht liefert.
+ * @param {Blob} blob
+ * @returns {Promise<Blob | null>}
+ */
+function extractFirstFrame(blob) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(blob);
+    const video = document.createElement('video');
+    let finished = false;
+    const done = (result) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timeoutId);
+      URL.revokeObjectURL(url);
+      video.removeAttribute('src');
+      resolve(result);
+    };
+    const timeoutId = setTimeout(() => done(null), 10000);
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    // iOS zeichnet erst nach einem Sprung ein Bild, deshalb kurz hinter den Anfang
+    video.onloadedmetadata = () => { video.currentTime = 0.001; };
+    video.onseeked = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        canvas.getContext('2d').drawImage(video, 0, 0);
+        canvas.toBlob((jpg) => done(jpg), 'image/jpeg', 0.85);
+      } catch (err) {
+        done(null);
+      }
+    };
+    video.onerror = () => done(null);
+    video.src = url;
+  });
 }
 
 /**
