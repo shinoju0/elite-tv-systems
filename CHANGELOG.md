@@ -7,6 +7,10 @@ Das Admin-Panel öffnet sich auf dem Handy unter derselben Adresse wie die TVs.
 
 ---
 
+## 10.12.2026 – Kein 4K mehr beim Upload
+
+- 🛡️ Videos werden beim Hochladen schon immer automatisch auf 1080p verkleinert. Schaffte ein Gerät das nicht, wurde bisher still das Original hochgeladen – so kam am 25.11. das 4K-Video auf TV 5. Jetzt geht das Original nur noch durch, wenn es höchstens 1920×1080 groß ist. Sonst erscheint eine Meldung, und auf den TVs ändert sich nichts.
+
 ## 10.12.2026 – Abstürze: TV 5 in 1080p, Absturz-Protokoll
 
 - 🎞️ Das Video auf TV 5 lag in 4K (3840×2160) vor, alle anderen in 1080p. Die schwachen TV-Browser schaffen 4K kaum, das ist die wahrscheinlichste Ursache für die Abstürze. Es läuft jetzt in 1080p (8 statt 23 MB, optisch gleich). **Neue Videos bitte immer in 1920×1080 hochladen.**

@@ -154,6 +154,11 @@ export async function uploadMediaFile(screenNumber, file, onProgress = () => { }
       if (!['mp4', 'webm'].includes(fileExt)) {
         throw new Error("Dieses Handy kann das Video nicht umwandeln. Bitte als MP4 exportieren oder ein anderes Handy nehmen.");
       }
+      // Größer als 1080p bringt die TV-Browser zum Absturz (so kam am 25.11. ein 4K-Video auf TV 5)
+      const size = await readVideoSize(file);
+      if (!size || size.width > MAX_WIDTH || size.height > MAX_HEIGHT) {
+        throw new Error(`Dieses Gerät konnte das Video nicht auf 1080p verkleinern${size ? ` (es hat ${size.width}×${size.height})` : ''}. Bitte in 1920×1080 exportieren oder mit einem anderen Handy hochladen.`);
+      }
       upload = file;
     }
 
@@ -176,6 +181,28 @@ export async function uploadMediaFile(screenNumber, file, onProgress = () => { }
   });
 
   return { mediaUrl: imageUrl, mediaType: 'image' };
+}
+
+/**
+ * Liest Breite und Höhe eines Videos, null wenn der Browser es nicht öffnen kann.
+ * @param {File} file
+ * @returns {Promise<{ width: number, height: number } | null>}
+ */
+function readVideoSize(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    const done = (size) => {
+      URL.revokeObjectURL(url);
+      video.removeAttribute('src');
+      resolve(size);
+    };
+    video.muted = true;
+    video.preload = 'metadata';
+    video.onloadedmetadata = () => done(video.videoWidth ? { width: video.videoWidth, height: video.videoHeight } : null);
+    video.onerror = () => done(null);
+    video.src = url;
+  });
 }
 
 /**
