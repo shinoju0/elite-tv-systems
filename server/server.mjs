@@ -212,6 +212,8 @@ async function handleApi(req, res, url) {
         gon: parseInt(url.searchParams.get('gon'), 10) || 0,
         snow: parseInt(url.searchParams.get('snow'), 10) || 0,
         stalls: parseInt(url.searchParams.get('stalls'), 10) || 0,
+        coverLuma: parseInt(url.searchParams.get('coverLuma') ?? '-1', 10),
+        coverShown: parseInt(url.searchParams.get('coverShown'), 10) || 0,
         ip: clientIp(req),
         userAgent: (req.headers['user-agent'] || '').slice(0, 160),
         lastSeen: Date.now()

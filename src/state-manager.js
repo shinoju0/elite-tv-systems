@@ -52,10 +52,12 @@ export function reportEffectPlayed(effect, plannedStart) {
 }
 
 /**
- * Das Vollbild-Video meldet hier, wie oft es mangels Daten anhalten musste (Ruckler).
+ * Das Vollbild-Video meldet hier, wie oft es mangels Daten anhalten musste (Ruckler)
+ * und wie das Standbild am Schleifenende arbeitet (Helligkeit 0-255 des
+ * gemerkten ersten Bildes, -1 = keins; wie oft es eingesprungen ist).
  * Geht mit der nächsten Abfrage an den Server.
  */
-const videoHealth = { stalls: 0 };
+const videoHealth = { stalls: 0, coverLuma: -1, coverShown: 0 };
 export function reportVideoHealth(update) {
   Object.assign(videoHealth, update);
 }
@@ -102,7 +104,9 @@ function getStateUrl() {
     gon: String(lastEffectRuns.gon),
     snow: String(lastEffectRuns.snow),
     stalls: String(videoHealth.stalls),
-    start: START_REASON
+    start: START_REASON,
+    coverLuma: String(videoHealth.coverLuma),
+    coverShown: String(videoHealth.coverShown)
   });
   return `${API_STATE}?${params}`;
 }

@@ -7,6 +7,11 @@ Das Admin-Panel öffnet sich auf dem Handy unter derselben Adresse wie die TVs.
 
 ---
 
+## 10.12.2026 – Kein Schwarz mehr am Videoende
+
+- 🎬 Am Ende jedes Videos springt der TV-Browser an den Anfang und startet dabei seinen Video-Decoder neu. Dabei war das Bild kurz schwarz. Jetzt merkt sich jeder TV das erste Bild des Videos und legt es genau in diesem Moment über das Video, bis wieder ein echtes Videobild läuft (höchstens 5 s).
+- Rückmeldung der TVs in der Diagnose: `coverLuma` (Helligkeit des gemerkten Bildes, -1 = keins, nahe 0 = der TV liefert nur Schwarz) und `coverShown` (wie oft das Standbild eingesprungen ist).
+
 ## 10.12.2026 – Kein 4K mehr beim Upload
 
 - 🛡️ Videos werden beim Hochladen schon immer automatisch auf 1080p verkleinert. Schaffte ein Gerät das nicht, wurde bisher still das Original hochgeladen – so kam am 25.11. das 4K-Video auf TV 5. Jetzt geht das Original nur noch durch, wenn es höchstens 1920×1080 groß ist. Sonst erscheint eine Meldung, und auf den TVs ändert sich nichts.

@@ -41,6 +41,14 @@ const VIDEO_STUCK_CHECKS = 2;
 // (blob:) abgespielt bleibt das Bild auf den meisten TV-Browsern schwarz.
 let videoSourceUrl = null;
 let videoStalls = 0;
+// Standbild vom ersten Bild des Videos (siehe setupLoopCover)
+let loopCoverReady = false;
+// Ab hier gilt ein Sprung an den Anfang als Schleifenende (Sekunden vor Videoende)
+const LOOP_END_WINDOW_S = 1.5;
+// Spätestens dann verschwindet das Standbild wieder, auch wenn kein neues Bild gemeldet wird
+// (lädt der TV am Ende neu, dauert das länger als nur der Decoder-Neustart)
+const LOOP_COVER_MAX_MS = 5000;
+let loopCoverShown = 0;
 // So lange bleiben Übersicht-Knopf und Mauszeiger nach der letzten Eingabe sichtbar
 const CONTROLS_VISIBLE_MS = 4 * 1000;
 let isFullscreenActive = false;
@@ -110,6 +118,8 @@ export function initTVDashboard() {
       <div id="tv-fullscreen-view" class="tv-fullscreen-overlay">
         <!-- 1. Video Container (Autoplay, Dauerschleife, Stumm, 100% flüssig & hardwarebeschleunigt) -->
         <video id="fullscreen-menu-video" class="fullscreen-media fullscreen-video" autoplay loop muted playsinline webkit-playsinline preload="auto" style="display:none;"></video>
+        <!-- 1b. Standbild, das den kurzen Schwarzmoment am Schleifenende überdeckt -->
+        <canvas id="fullscreen-loop-cover" class="fullscreen-loop-cover"></canvas>
 
         <!-- 2. Bild Container -->
         <img id="fullscreen-menu-image" src="" alt="Live Speisekarte" class="fullscreen-media fullscreen-image" style="display:none;" />
@@ -248,6 +258,8 @@ export function initTVDashboard() {
       videoEl.currentTime = 0;
       videoEl.play().catch(() => {});
     });
+
+    setupLoopCover(videoEl, document.getElementById('fullscreen-loop-cover'));
 
     // Musste das Video mangels Daten anhalten, zählt das als Ruckler (sichtbar in /api/clients)
     videoEl.addEventListener('waiting', () => {
@@ -556,6 +568,7 @@ async function updateFullscreenMedia(state) {
 
     if (videoSourceUrl !== mediaUrl) {
       videoSourceUrl = mediaUrl;
+      loopCoverReady = false;
       videoEl.src = mediaUrl;
       videoEl.load();
     }
@@ -590,11 +603,106 @@ async function updateFullscreenMedia(state) {
 }
 
 /**
+ * Überbrückt das Schleifenende: Springt der TV-Browser vom Ende zurück an den
+ * Anfang, startet er den Video-Decoder neu und hat kurz kein Bild, man sieht
+ * Schwarz. Deshalb wird das erste Bild des Videos einmal in ein Canvas kopiert
+ * und genau in diesem Moment über das Video gelegt. Es liegt auf der normalen
+ * Grafikebene, wirkt also auch, wenn der TV das Video auf einer eigenen
+ * Hardware-Ebene darunter abspielt. Sobald wieder ein Videobild da ist,
+ * verschwindet es.
+ * @param {HTMLVideoElement} videoEl
+ * @param {HTMLCanvasElement} cover
+ */
+function setupLoopCover(videoEl, cover) {
+  if (!cover) return;
+  let lastPlayTime = 0;
+  let hideTimeoutId = null;
+
+  const hide = () => {
+    clearTimeout(hideTimeoutId);
+    cover.style.display = 'none';
+  };
+
+  const capture = () => {
+    // Nur ein Bild vom Anfang (nicht, wenn der Wächter mitten im Video neu lädt)
+    if (loopCoverReady || videoEl.currentTime > 0.5 || !videoEl.videoWidth) return;
+    try {
+      // Halbe Auflösung reicht für einen Sekundenbruchteil und spart Speicher
+      cover.width = Math.round(videoEl.videoWidth / 2);
+      cover.height = Math.round(videoEl.videoHeight / 2);
+      cover.getContext('2d').drawImage(videoEl, 0, 0, cover.width, cover.height);
+      loopCoverReady = true;
+      reportVideoHealth({ coverLuma: measureLuma(cover) });
+    } catch (err) {
+      loopCoverReady = false;
+    }
+  };
+  videoEl.addEventListener('loadeddata', capture);
+
+  videoEl.addEventListener('timeupdate', () => {
+    // Zweiter Versuch, falls beim Laden noch kein Bild bereitstand
+    if (!loopCoverReady) capture();
+    if (videoEl.currentTime > 0.3) {
+      lastPlayTime = videoEl.currentTime;
+      if (cover.style.display === 'block') hide();
+    }
+  });
+
+  videoEl.addEventListener('seeking', () => {
+    const atLoopEnd = videoEl.duration > 0 && lastPlayTime > videoEl.duration - LOOP_END_WINDOW_S;
+    if (!loopCoverReady || !atLoopEnd || videoEl.currentTime > 0.5) return;
+    lastPlayTime = 0;
+    cover.style.display = 'block';
+    reportVideoHealth({ coverShown: ++loopCoverShown });
+    clearTimeout(hideTimeoutId);
+    hideTimeoutId = setTimeout(hide, LOOP_COVER_MAX_MS);
+  });
+
+  videoEl.addEventListener('seeked', () => {
+    if (cover.style.display !== 'block') return;
+    // Erst ausblenden, wenn das erste neue Videobild wirklich auf dem Bildschirm ist
+    if (typeof videoEl.requestVideoFrameCallback === 'function') {
+      videoEl.requestVideoFrameCallback(() => hide());
+    } else {
+      setTimeout(hide, 150);
+    }
+  });
+}
+
+/**
+ * Mittlere Helligkeit (0-255) eines Canvas, gemessen an einer Miniatur.
+ * Zeigt aus der Ferne, ob der TV ein echtes Videobild kopieren konnte
+ * (manche TV-Browser liefern nur Schwarz). -1 = nicht messbar.
+ * @param {HTMLCanvasElement} canvas
+ */
+function measureLuma(canvas) {
+  try {
+    const mini = document.createElement('canvas');
+    mini.width = 32;
+    mini.height = 18;
+    const ctx = mini.getContext('2d');
+    ctx.drawImage(canvas, 0, 0, 32, 18);
+    const px = ctx.getImageData(0, 0, 32, 18).data;
+    let sum = 0;
+    for (let i = 0; i < px.length; i += 4) sum += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2];
+    return Math.round(sum / (px.length / 4));
+  } catch (err) {
+    return -1;
+  }
+}
+
+/**
  * Hält das Vollbild-Video an und gibt den Decoder frei.
  * @param {HTMLVideoElement} videoEl
  */
 function releaseFullscreenVideo(videoEl) {
   videoSourceUrl = null;
+  loopCoverReady = false;
+  const cover = document.getElementById('fullscreen-loop-cover');
+  if (cover) {
+    cover.style.display = 'none';
+    cover.width = 0; // Speicher freigeben
+  }
   try {
     videoEl.pause();
     videoEl.style.display = 'none';
