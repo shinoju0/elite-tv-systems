@@ -51,9 +51,10 @@ function check() {
   const video = document.getElementById('fullscreen-menu-video');
   const screen = state.screens?.[activeScreenNumber] || {};
   const expected = MENU_VIDEOS[activeScreenNumber];
-  // Nur über dem Video, an dem ausgemessen wurde, und nur solange es läuft
+  const placeholder = document.getElementById('fullscreen-default-menu');
+  // Nur über dem Video, an dem ausgemessen wurde (oder seinem Standbild)
   const videoOk = Boolean(
-    expected && video && video.style.display !== 'none' &&
+    expected && video && video.style.display !== 'none' && placeholder?.style.display !== 'block' &&
     String(screen.mediaUrl || '').includes(expected)
   );
 

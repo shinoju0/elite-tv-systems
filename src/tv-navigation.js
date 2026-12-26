@@ -188,6 +188,9 @@ function handleKeyDown(event) {
     if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
       document.documentElement.requestFullscreen().catch(() => {});
     }
+    // Nicht weiter zur Kachel-Navigation: Sonst stellt Pfeil + OK den TV
+    // unbemerkt auf einen anderen Bildschirm um
+    return;
   }
 
   if (!isNavigationActive) return;

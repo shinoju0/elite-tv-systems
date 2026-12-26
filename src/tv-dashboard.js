@@ -30,28 +30,33 @@ import QRCode from 'qrcode';
 const STORAGE_ASSIGNED_SCREEN_KEY = 'elite_tv_assigned_screen';
 
 let currentAssignedScreen = null;
-let videoRetryTimeoutId = null;
+let mediaRetryTimeoutId = null;
 
 const VIDEO_WATCHDOG_MS = 5 * 1000;
-const VIDEO_RETRY_MS = 15 * 1000;
+const MEDIA_RETRY_MS = 15 * 1000;
 // So viele Wächter-Runden ohne Fortschritt, bis das Video neu angestoßen wird
 const VIDEO_STUCK_CHECKS = 2;
+// Ein Bild oder Video, das noch nicht zu sehen ist, lädt vielleicht nur langsam: erst nach 60 s neu anstoßen,
+// dann mit wachsendem Abstand bis 5 min. Sonst bricht der Wächter jeden langsamen Start ab.
+const VIDEO_START_CHECKS = 12;
+const VIDEO_START_CHECKS_MAX = 60;
 
 // Server-Adresse des aktuell gewählten Videos. Bewusst direkt gestreamt: Aus dem Speicher
 // (blob:) abgespielt bleibt das Bild auf den meisten TV-Browsern schwarz.
 let videoSourceUrl = null;
 let videoStalls = 0;
+// Es läuft gerade wirklich ein Videobild (sonst steht das Standbild oder der Platzhalter da)
+let videoPlaying = false;
 // Standbild vom ersten Bild des Videos geladen (siehe setupLoopCover)
 let loopCoverReady = false;
 // Ab hier gilt ein Sprung an den Anfang als Schleifenende (Sekunden vor Videoende)
 const LOOP_END_WINDOW_S = 1.5;
-// Spätestens dann verschwindet das Standbild wieder, auch wenn kein neues Bild gemeldet wird
-// (lädt der TV am Ende neu, dauert das länger als nur der Decoder-Neustart)
-const LOOP_COVER_MAX_MS = 5000;
 let loopCoverShown = 0;
 // So lange bleiben Übersicht-Knopf und Mauszeiger nach der letzten Eingabe sichtbar
 const CONTROLS_VISIBLE_MS = 4 * 1000;
-let isFullscreenActive = false;
+// Die App startet immer im Vollbild. Von Anfang an true, sonst laden die Kacheln der
+// verdeckten Übersicht beim Start kurz alle Videos auf einmal.
+let isFullscreenActive = true;
 let clockInterval = null;
 
 // Physische Anordnung der 6 Bildschirme über der Theke (Ohne TV-Nummern-Label)
@@ -260,6 +265,7 @@ export function initTVDashboard() {
     });
 
     setupLoopCover(videoEl, document.getElementById('fullscreen-loop-cover'));
+    setupPhotoFallback(document.getElementById('fullscreen-menu-image'));
 
     // Musste das Video mangels Daten anhalten, zählt das als Ruckler (sichtbar in /api/clients)
     videoEl.addEventListener('waiting', () => {
@@ -269,7 +275,16 @@ export function initTVDashboard() {
     // Wächter: Ein sichtbares Video, das angehalten wurde oder hängt, wieder anstoßen
     let lastTime = -1;
     let stuckChecks = 0;
+    let startChecks = VIDEO_START_CHECKS;
+    let photoChecks = 0;
+    const imgEl = document.getElementById('fullscreen-menu-image');
     setInterval(() => {
+      // Fotos: nach 10 s ohne Bild den Platzhalter zeigen, nach 60 s neu versuchen
+      const photoLoading = isFullscreenActive && imgEl.style.display === 'block' && imgEl.getAttribute('src') && !imgEl.complete;
+      photoChecks = photoLoading ? photoChecks + 1 : 0;
+      if (photoChecks === VIDEO_STUCK_CHECKS && !imgEl.naturalWidth) showPlaceholder();
+      if (photoChecks >= VIDEO_START_CHECKS) retryPhoto(imgEl);
+
       if (videoEl.style.display === 'none' || !videoEl.getAttribute('src')) {
         stuckChecks = 0;
         return;
@@ -277,11 +292,16 @@ export function initTVDashboard() {
       if (videoEl.paused || videoEl.ended) videoEl.play().catch(() => {});
       stuckChecks = videoEl.currentTime === lastTime ? stuckChecks + 1 : 0;
       lastTime = videoEl.currentTime;
-      if (stuckChecks >= VIDEO_STUCK_CHECKS) {
-        // Bild steht seit über 10 s: Video neu laden, ab der gleichen Stelle weiter
+      if (videoPlaying) startChecks = VIDEO_START_CHECKS;
+      // Nach 10 s ohne Videobild nicht schwarz bleiben, das Laden geht darunter weiter
+      else if (stuckChecks === VIDEO_STUCK_CHECKS) showStandIn(true);
+      if (stuckChecks >= (videoPlaying ? VIDEO_STUCK_CHECKS : startChecks)) {
+        // Bild steht: Video neu laden, ab der gleichen Stelle weiter
         console.warn("⚠️ [Elite Systems] Video hängt, starte es neu.");
         stuckChecks = 0;
+        if (!videoPlaying) startChecks = Math.min(startChecks * 2, VIDEO_START_CHECKS_MAX);
         const resumeAt = videoEl.currentTime;
+        showStandIn(true);
         videoEl.load();
         videoEl.addEventListener('loadedmetadata', () => {
           videoEl.currentTime = resumeAt;
@@ -393,7 +413,11 @@ function renderGridTiles(state) {
     const isAssigned = currentAssignedScreen === num;
 
     let mediaPreviewHTML = '';
-    if (hasMedia) {
+    if (hasMedia && isFullscreenActive) {
+      // Übersicht ist verdeckt: nichts laden. Schont den Video-Decoder, und ein hängendes
+      // Foto lässt sich nur neu laden, wenn keine Kachel denselben Abruf offen hält.
+      mediaPreviewHTML = '<div class="card-thumbnail card-video-standby"></div>';
+    } else if (hasMedia) {
       if (isVideo) {
         if (driveId) {
           const thumbUrl = getGoogleDriveThumbnailUrl(driveId, 640);
@@ -401,18 +425,10 @@ function renderGridTiles(state) {
             <img src="${thumbUrl}" alt="Google Drive Video ${num}" class="card-thumbnail" loading="lazy" />
             <span class="media-type-badge video-badge">DRIVE VIDEO</span>
           `;
-        } else if (!isFullscreenActive) {
-          // Nur im Kachel-Modus abspielen, um Hardware-Decoder auf Smart TVs freizuhalten
+        } else {
           mediaPreviewHTML = `
             <video src="${mediaUrl}" class="card-thumbnail card-video" autoplay loop muted playsinline webkit-playsinline preload="metadata"></video>
             <span class="media-type-badge video-badge">VIDEO</span>
-          `;
-        } else {
-          // Im Vollbild-Modus: Standby-Miniatur (schont Smart-TV Hardware-Decoder komplett)
-          mediaPreviewHTML = `
-            <div class="card-thumbnail card-video-standby">
-              <span class="media-type-badge video-badge">VIDEO</span>
-            </div>
           `;
         }
       } else {
@@ -463,6 +479,8 @@ export function enterFullscreenMode(screenNumber) {
   const num = parseInt(screenNumber, 10);
   currentAssignedScreen = num;
   isFullscreenActive = true;
+  // Verdeckte Übersicht ganz ausblenden: Sie kostet sonst bei jedem Bild Grafikleistung
+  document.getElementById('tv-app')?.classList.add('vollbild');
 
   localStorage.setItem(STORAGE_ASSIGNED_SCREEN_KEY, num.toString());
 
@@ -497,6 +515,9 @@ export function enterFullscreenMode(screenNumber) {
  */
 export function exitFullscreenMode() {
   isFullscreenActive = false;
+  clearTimeout(mediaRetryTimeoutId);
+  // Zuerst wieder einblenden, sonst lässt sich unten keine Kachel auswählen
+  document.getElementById('tv-app')?.classList.remove('vollbild');
   const fullscreenView = document.getElementById('tv-fullscreen-view');
   if (fullscreenView) {
     fullscreenView.classList.remove('active');
@@ -553,25 +574,27 @@ async function updateFullscreenMedia(state) {
   // 1. VIDEO WIEDERGABE (Dauerschleife, Autoplay, Vollbild - 100% ohne Player-Controls)
   if (hasCustomMedia && isVideo) {
     imgEl.style.display = 'none';
-    defaultMenuEl.style.display = 'none';
 
     videoEl.onerror = (e) => {
+      if (!videoEl.getAttribute('src')) return;
       console.warn("⚠️ Fehler beim Abspielen des Videos (Code: " + (videoEl.error ? videoEl.error.code : 'unknown') + "):", e);
-      // Fail-Safe Fallback: Statt schwarzem Bildschirm saubere Speisekarte anzeigen …
-      releaseFullscreenVideo(videoEl);
-      defaultMenuEl.innerHTML = renderDefaultMenuHTML(currentAssignedScreen);
-      defaultMenuEl.style.display = 'block';
-      // … und später erneut versuchen (z. B. nach kurzem WLAN-Aussetzer)
-      clearTimeout(videoRetryTimeoutId);
-      videoRetryTimeoutId = setTimeout(() => updateFullscreenMedia(getState()), VIDEO_RETRY_MS);
+      // Statt Schwarz das Standbild der Karte zeigen und später erneut versuchen
+      // (z. B. nach kurzem WLAN-Aussetzer). Das Video-Element bleibt sichtbar
+      // darunter, damit auch die roten Striche stehen bleiben.
+      videoSourceUrl = null;
+      videoEl.removeAttribute('src');
+      videoEl.load();
+      showStandIn(true);
+      retryMediaSoon();
     };
 
+    setLoopCoverImage(screenData.posterUrl);
     if (videoSourceUrl !== mediaUrl) {
       videoSourceUrl = mediaUrl;
+      showStandIn();
       videoEl.src = mediaUrl;
       videoEl.load();
     }
-    setLoopCoverImage(screenData.posterUrl);
     videoEl.style.display = 'block';
     videoEl.muted = true;
     videoEl.loop = true;
@@ -584,12 +607,14 @@ async function updateFullscreenMedia(state) {
   // 2. BILD WIEDERGABE
   if (hasCustomMedia && !isVideo) {
     releaseFullscreenVideo(videoEl);
-    defaultMenuEl.style.display = 'none';
 
     imgEl.style.display = 'block';
     const resolvedImg = new URL(mediaUrl, window.location.href).href;
     if (imgEl.src !== resolvedImg) {
-      imgEl.src = mediaUrl;
+      imgEl.src = mediaUrl; // ein Platzhalter verschwindet erst, wenn das Foto da ist
+    } else if (imgEl.complete && imgEl.naturalWidth) {
+      hidePlaceholder();
+      setTvView('vollbild');
     }
     return;
   }
@@ -597,9 +622,69 @@ async function updateFullscreenMedia(state) {
   // 3. KEINE ECHTEN MEDIEN HOCHGELADEN -> CLEANES "SPEISEKARTE" DESIGN
   releaseFullscreenVideo(videoEl);
   imgEl.style.display = 'none';
+  showPlaceholder();
+  setTvView('vollbild');
+}
 
-  defaultMenuEl.innerHTML = renderDefaultMenuHTML(currentAssignedScreen);
-  defaultMenuEl.style.display = 'block';
+function showPlaceholder() {
+  const el = document.getElementById('fullscreen-default-menu');
+  if (el.style.display === 'block') return;
+  el.innerHTML = renderDefaultMenuHTML(currentAssignedScreen);
+  el.style.display = 'block';
+}
+
+function hidePlaceholder() {
+  document.getElementById('fullscreen-default-menu').style.display = 'none';
+}
+
+/**
+ * Notbild: Solange kein Videobild läuft, steht das erste Bild des Videos da, also die
+ * echte Karte. Nur wenn auch das fehlt und das Video gescheitert ist, kommt der Platzhalter.
+ * Welches Bild steht, geht als `view` an den Server.
+ * @param {boolean} [failed] Das Video ist gescheitert (nicht nur am Laden)
+ */
+function showStandIn(failed = false) {
+  videoPlaying = false;
+  if (loopCoverReady) {
+    document.getElementById('fullscreen-loop-cover').style.display = 'block';
+    hidePlaceholder();
+    setTvView('notbild');
+  } else if (failed) {
+    showPlaceholder();
+    setTvView('platzhalter');
+  }
+}
+
+/** Versucht das Bild oder Video dieses TVs in Kürze noch einmal zu laden. */
+function retryMediaSoon() {
+  clearTimeout(mediaRetryTimeoutId);
+  mediaRetryTimeoutId = setTimeout(() => {
+    if (isFullscreenActive) updateFullscreenMedia(getState());
+  }, MEDIA_RETRY_MS);
+}
+
+/**
+ * Scheitert ein Foto, zeigt der TV den Platzhalter und versucht es weiter.
+ * @param {HTMLImageElement} imgEl
+ */
+function setupPhotoFallback(imgEl) {
+  imgEl.addEventListener('load', () => {
+    // Kommt ein Foto erst an, wenn längst etwas anderes gewählt ist, nichts anfassen
+    if (!isFullscreenActive || imgEl.style.display !== 'block') return;
+    hidePlaceholder();
+    setTvView('vollbild');
+  });
+  imgEl.addEventListener('error', () => {
+    if (imgEl.getAttribute('src')) retryPhoto(imgEl);
+  });
+}
+
+function retryPhoto(imgEl) {
+  imgEl.removeAttribute('src'); // sonst gilt das kaputte Foto beim nächsten Mal als geladen
+  if (!isFullscreenActive || imgEl.style.display !== 'block') return;
+  showPlaceholder();
+  setTvView('platzhalter');
+  retryMediaSoon();
 }
 
 /**
@@ -615,26 +700,33 @@ async function updateFullscreenMedia(state) {
 function setupLoopCover(videoEl, cover) {
   if (!cover) return;
   let lastPlayTime = 0;
-  let hideTimeoutId = null;
 
   const hide = () => {
-    clearTimeout(hideTimeoutId);
     cover.style.display = 'none';
   };
 
   cover.addEventListener('load', () => {
     loopCoverReady = true;
     reportVideoHealth({ coverLuma: measureLuma(cover) });
+    if (!videoPlaying) showStandIn();
   });
   cover.addEventListener('error', () => {
+    if (!cover.getAttribute('src')) return;
     loopCoverReady = false;
+    cover.removeAttribute('src');
     reportVideoHealth({ coverLuma: -1 });
+    retryMediaSoon();
   });
 
   videoEl.addEventListener('timeupdate', () => {
     if (videoEl.currentTime > 0.3) {
       lastPlayTime = videoEl.currentTime;
       if (cover.style.display === 'block') hide();
+      if (!videoPlaying) {
+        videoPlaying = true;
+        hidePlaceholder();
+        setTvView('vollbild');
+      }
     }
   });
 
@@ -644,12 +736,10 @@ function setupLoopCover(videoEl, cover) {
     lastPlayTime = 0;
     cover.style.display = 'block';
     reportVideoHealth({ coverShown: ++loopCoverShown });
-    clearTimeout(hideTimeoutId);
-    hideTimeoutId = setTimeout(hide, LOOP_COVER_MAX_MS);
   });
 
   videoEl.addEventListener('seeked', () => {
-    if (cover.style.display !== 'block') return;
+    if (cover.style.display !== 'block' || !videoPlaying) return;
     // Erst ausblenden, wenn das erste neue Videobild wirklich auf dem Bildschirm ist
     if (typeof videoEl.requestVideoFrameCallback === 'function') {
       videoEl.requestVideoFrameCallback(() => hide());
@@ -703,6 +793,7 @@ function measureLuma(image) {
  */
 function releaseFullscreenVideo(videoEl) {
   videoSourceUrl = null;
+  videoPlaying = false;
   setLoopCoverImage(null);
   try {
     videoEl.pause();

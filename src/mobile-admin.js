@@ -11,7 +11,7 @@
  * ==============================================================================
  */
 
-import { getState, subscribeToState, updateState, updateScreenMedia, resetScreenImage, triggerSnowTest, triggerRunnerTest, nextTestStart, triggerTvReload, verifyAdminPin, setAdminPin, hasAdminPin, fetchTvClients, getSyncedTime } from './state-manager.js';
+import { getState, subscribeToState, updateState, updateScreenMedia, resetScreenImage, restorePreviousMedia, triggerSnowTest, triggerRunnerTest, nextTestStart, triggerTvReload, verifyAdminPin, setAdminPin, hasAdminPin, fetchTvClients, getSyncedTime } from './state-manager.js';
 import { uploadMediaFile } from './image-compressor.js';
 import { RUNNERS, findRunInProgress } from './runner-engine.js';
 import { resolvePlayableMediaUrl, isGoogleDriveUrl } from './url-resolver.js';
@@ -516,7 +516,6 @@ function setupDashboardEvents() {
     if (!e.target.checked) off.push(n);
     const ok = await updateState({ settings: { effectsOffScreens: off.sort() } });
     if (ok) showToast(e.target.checked ? `Effekte auf TV ${n} an` : `Effekte auf TV ${n} aus – nur noch Speisekarte`);
-    else e.target.checked = !e.target.checked;
   }));
 
   document.getElementById('mobile-christmas-toggle')?.addEventListener('change', async (e) => {
@@ -769,6 +768,11 @@ function renderMobileScreenCards(state) {
               </button>
             ` : ''}
           </div>
+          ${s.previous && s.previous.mediaUrl !== mediaUrl ? `
+            <button class="apple-link-btn btn-restore" data-screen="${num}">
+              Vorherige Karte zurückholen
+            </button>
+          ` : ''}
         </div>
       </div>
     `;
@@ -814,8 +818,7 @@ function renderMobileScreenCards(state) {
             showToast(`Video-URL für Bildschirm ${num} gespeichert!`);
           }
         } else if (promptValue) {
-          if (!await resetScreenImage(num)) return;
-          showToast(`Bildschirm ${num} auf Speisekarte zurückgesetzt`);
+          await confirmAndReset(num);
         }
       }
     });
@@ -836,11 +839,24 @@ function renderMobileScreenCards(state) {
   // 5. Reset Buttons
   container.querySelectorAll('.btn-reset').forEach(btn => {
     btn.addEventListener('click', async () => {
-      const num = parseInt(btn.getAttribute('data-screen'), 10);
-      if (!await resetScreenImage(num)) return;
-      showToast(`Bildschirm ${num} zurückgesetzt`);
+      await confirmAndReset(parseInt(btn.getAttribute('data-screen'), 10));
     });
   });
+
+  // 6. Zuletzt ersetzte Karte zurückholen
+  container.querySelectorAll('.btn-restore').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const num = parseInt(btn.getAttribute('data-screen'), 10);
+      if (!window.confirm(`Bildschirm ${num}: Vorherige Karte wieder anzeigen?`)) return;
+      if (await restorePreviousMedia(num)) showToast(`Bildschirm ${num} zeigt wieder die vorherige Karte`);
+    });
+  });
+}
+
+/** Nimmt die Karte vom Bildschirm, aber erst nach einer Rückfrage. */
+async function confirmAndReset(num) {
+  if (!window.confirm(`Karte von Bildschirm ${num} wirklich entfernen? Der Fernseher zeigt dann nur noch „Speisekarte“.`)) return;
+  if (await resetScreenImage(num)) showToast(`Bildschirm ${num} zurückgesetzt`);
 }
 
 /**
@@ -901,6 +917,9 @@ async function handleFileUpload(screenNumber, file) {
 function showToast(message) {
   const toast = document.getElementById('mobile-toast');
   if (!toast) return;
+  // Eine Fehlermeldung bleibt stehen, statt vom nächsten Erfolg verdeckt zu werden
+  const isError = (text) => /Nicht (gespeichert|hochgeladen)/.test(text);
+  if (toast.classList.contains('visible') && isError(toast.textContent) && !isError(message)) return;
 
   toast.textContent = message;
   toast.classList.add('visible');

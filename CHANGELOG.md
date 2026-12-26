@@ -7,6 +7,19 @@ Das Admin-Panel öffnet sich auf dem Handy unter derselben Adresse wie die TVs.
 
 ---
 
+## 26.12.2026 – Notbild statt Schwarz, Karten besser geschützt
+
+- 🖼️ **Notbild:** Lädt ein Video nicht, zeigt der TV jetzt das erste Bild des Videos, also die echte Speisekarte samt roten Strichen. Vorher war der TV schwarz oder zeigte nur „SPEISEKARTE“. Kommt gar kein Bild an, erscheint nach 10 s der Platzhalter statt Schwarz. Der TV versucht es von selbst weiter, auch bei Fotos.
+- Der Wächter für hängende Videos lässt einem langsamen Start 60 s Zeit, statt ihn alle 10 s abzubrechen. Bleibt ein laufendes Video stehen, greift er weiter nach 10 s ein.
+- 🛡️ **Karten geschützt:** Das Handy schickt nur noch die eine Änderung, nicht mehr den ganzen Stand. Ein Handy mit altem Stand kann damit keine neueren Karten mehr überschreiben, und schnelles Antippen verliert keine Striche.
+- ↩️ „Zurücksetzen“ fragt vorher nach. Danach steht unter der Karte **„Vorherige Karte zurückholen“**, auch nach dem Hochladen einer neuen.
+- Der Server legt vor jeder Änderung den alten Stand ab, einen je Wochentag. Videos und Bilder daraus werden nicht gelöscht.
+- Eine belegte Datei auf dem Server kann weder die TVs noch das Speichern dauerhaft aufhalten. Das Handy meldet nach spätestens 15 s, wenn etwas nicht gespeichert wurde.
+- ⚡ Die verdeckte Übersicht wird im Vollbild nicht mehr mitgezeichnet. Das braucht auf dem Testrechner nur noch rund ein Viertel der Grafikleistung. Beim Einschalten lädt der TV auch nicht mehr kurz alle Videos auf einmal.
+- Pfeiltasten und OK auf der Fernbedienung verstellen im Vollbild nicht mehr unbemerkt den Bildschirm.
+- **Wichtig:** Offene Admin-Seiten auf dem Handy einmal neu laden. Alte Seiten können nicht mehr speichern und zeigen „Diese Seite ist veraltet, bitte neu laden“.
+- Diagnose: `view` meldet jetzt auch `notbild` und `platzhalter`.
+
 ## 10.12.2026 – Kein Schwarz mehr am Videoende
 
 - 🎬 Am Ende jedes Videos springt der TV-Browser an den Anfang und startet dabei seinen Video-Decoder neu. Dabei war das Bild kurz schwarz. Jetzt liegt genau in diesem Moment das erste Bild des Videos über dem Video, bis wieder ein echtes Videobild läuft (höchstens 5 s).

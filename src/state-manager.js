@@ -23,6 +23,20 @@ const TEST_TRIGGER_LEAD_MS = POLL_INTERVAL_MS + 1000;
 // Hängt eine Anfrage bei schlechtem WLAN, wird sie nach dieser Zeit abgebrochen,
 // statt dass sich offene Verbindungen stapeln und auch das Video ausbremsen
 const REQUEST_TIMEOUT_MS = 10 * 1000;
+// Speichern darf etwas länger dauern, aber nie endlos hängen
+const SAVE_TIMEOUT_MS = 15 * 1000;
+// Hängt die Abfrage mit TV-Meldung zweimal hintereinander, fragt der TV so lange ohne Meldung weiter,
+// damit Änderungen vom Handy trotzdem ankommen
+const REPORT_PAUSE_MS = 5 * 60 * 1000;
+/** Bricht eine Anfrage nach der Zeit ab (AbortSignal.timeout fehlt auf älteren Handys, z. B. iOS 15). */
+function timeoutSignal(ms) {
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), ms);
+  return controller.signal;
+}
+
+// Listen gehen als „rein/raus“ an den Server, damit zwei Handys sich nichts überschreiben
+const LIST_SETTINGS = ['soldOut', 'effectsOffScreens'];
 const SESSION_PIN_KEY = 'elite_admin_pin';
 const DEVICE_ID_KEY = 'elite_tv_device_id';
 const ASSIGNED_SCREEN_KEY = 'elite_tv_assigned_screen';
@@ -39,6 +53,8 @@ const START_REASON = (() => {
 })();
 
 let reportAsTv = false;
+let reportPausedUntil = 0;
+let reportTimeouts = 0;
 let tvView = 'übersicht';
 const lastEffectRuns = { goku: 0, ruffy: 0, sponge: 0, gon: 0, snow: 0 };
 
@@ -88,7 +104,7 @@ function getDeviceId() {
 }
 
 function getStateUrl() {
-  if (!reportAsTv) return API_STATE;
+  if (!reportAsTv || Date.now() < reportPausedUntil) return API_STATE;
   const script = document.querySelector('script[type="module"][src*="/assets/index-"]');
   const params = new URLSearchParams({
     device: getDeviceId(),
@@ -135,7 +151,7 @@ export function hasAdminPin() {
  */
 export async function verifyAdminPin(pin) {
   try {
-    const response = await fetch('/api/auth', { method: 'POST', headers: { 'X-Admin-Pin': pin } });
+    const response = await fetch('/api/auth', { method: 'POST', headers: { 'X-Admin-Pin': pin }, signal: timeoutSignal(SAVE_TIMEOUT_MS) });
     if (response.ok) return { ok: true };
     const body = await response.json().catch(() => ({}));
     return { ok: false, status: response.status, error: body.error };
@@ -178,6 +194,7 @@ export const DEFAULT_STATE = {
 };
 
 let currentState = loadInitialState();
+let confirmedState = currentState; // zuletzt vom Server bestätigter Stand
 const listeners = new Set();
 let broadcastChannel = null;
 let timeOffset = 0; // Millisekunden Offset zum Server
@@ -192,7 +209,7 @@ export async function syncGlobalTime() {
   for (let i = 0; i < 5; i++) {
     try {
       const start = Date.now();
-      const response = await fetch('/api/time', { cache: 'no-store', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      const response = await fetch('/api/time', { cache: 'no-store', signal: timeoutSignal(REQUEST_TIMEOUT_MS) });
       const { now } = await response.json();
       const end = Date.now();
       const roundTrip = end - start;
@@ -210,7 +227,7 @@ export async function syncGlobalTime() {
 
   const startTime = Date.now();
   try {
-    const response = await fetch(window.location.href, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    const response = await fetch(window.location.href, { method: 'HEAD', cache: 'no-store', signal: timeoutSignal(REQUEST_TIMEOUT_MS) });
     const serverDateHeader = response.headers.get('date');
     if (serverDateHeader) {
       const serverTime = new Date(serverDateHeader).getTime();
@@ -279,35 +296,55 @@ function notifyListeners() {
 // ------------------------------------------------------------------------------
 // SERVER-SYNCHRONISATION
 // ------------------------------------------------------------------------------
+let saveQueue = Promise.resolve();
+let pendingSaves = 0;
+let changeCount = 0;
+
 /**
- * Speichert den Zustand auf dem Server. Schlägt das im Admin fehl, geht ein
- * `elite_save_failed`-Event raus, damit das Handy es anzeigen kann, statt
- * einen Erfolg vorzutäuschen.
+ * Speichert eine Änderung auf dem Server. Es geht nur die Änderung raus, nie der
+ * ganze Zustand: Sonst überschreibt ein Handy mit altem Stand neuere Karten.
+ * Änderungen laufen nacheinander. Klappt eine nicht, zeigt das Handy wieder den
+ * echten Stand, und ein `elite_save_failed`-Event meldet den Grund.
+ * @param {{ settings?: object, lists?: object, screens?: object }} patch
  * @returns {Promise<boolean>} true, wenn der Server gespeichert hat
  */
-async function pushStateToServer() {
+function pushPatchToServer(patch) {
+  // Fernseher speichern nie zentral, nur das entsperrte Handy
+  if (reportAsTv) return Promise.resolve(false);
+  pendingSaves++;
+  changeCount++;
+  const saved = saveQueue.then(() => sendPatch(patch)).then((state) => {
+    pendingSaves--;
+    if (state) confirmedState = state;
+    // Erst nach der letzten Änderung übernehmen, sonst springen spätere Tipps kurz zurück
+    if (!pendingSaves) applyRemoteState(confirmedState);
+    return Boolean(state);
+  });
+  saveQueue = saved;
+  return saved;
+}
+
+/** Schickt eine Änderung ab. Liefert den neuen Zustand vom Server oder null. */
+async function sendPatch(patch) {
   if (!hasAdminPin()) {
-    // Fernseher speichern nie zentral, nur das entsperrte Handy
-    if (!reportAsTv) notifySaveFailed(401, 'Nicht angemeldet');
-    return false;
+    notifySaveFailed(401, 'Nicht angemeldet');
+    return null;
   }
   try {
     const response = await fetch(API_STATE, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', ...getAdminHeaders() },
-      body: JSON.stringify({ settings: currentState.settings, screens: currentState.screens })
+      body: JSON.stringify({ patch }),
+      signal: timeoutSignal(SAVE_TIMEOUT_MS)
     });
-    if (!response.ok) {
-      const body = await response.json().catch(() => ({}));
-      notifySaveFailed(response.status, body.error || `HTTP ${response.status}`);
-      return false;
-    }
-    return true;
+    const body = await response.json().catch(() => ({}));
+    if (response.ok && body.state) return body.state;
+    notifySaveFailed(response.status, body.error || `HTTP ${response.status}`);
   } catch (err) {
-    console.warn("⚠️ [Elite Systems] Konnte Zustand nicht zum Server senden:", err);
+    console.warn("⚠️ [Elite Systems] Konnte Änderung nicht zum Server senden:", err);
     notifySaveFailed(0, 'Server nicht erreichbar');
-    return false;
   }
+  return null;
 }
 
 function notifySaveFailed(status, message) {
@@ -316,13 +353,14 @@ function notifySaveFailed(status, message) {
 
 function applyRemoteState(remote) {
   if (!remote || !remote.screens || !remote.settings) return;
-  if (JSON.stringify(remote) === JSON.stringify(currentState)) return;
-
-  const previous = currentState;
-  currentState = {
+  const next = {
     settings: { ...DEFAULT_STATE.settings, ...remote.settings },
     screens: { ...DEFAULT_STATE.screens, ...remote.screens }
   };
+  if (JSON.stringify(next) === JSON.stringify(currentState)) return;
+
+  const previous = currentState;
+  currentState = next;
   persistLocal(currentState);
   notifyListeners();
 
@@ -340,19 +378,22 @@ function applyRemoteState(remote) {
 let pollInFlight = false;
 
 async function fetchServerState() {
-  if (pollInFlight) return;
+  if (pollInFlight || pendingSaves) return;
   pollInFlight = true;
+  const changesBefore = changeCount;
+  const url = getStateUrl();
+  const withReport = url !== API_STATE;
   try {
-    const response = await fetch(getStateUrl(), { cache: 'no-store', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    const response = await fetch(url, { cache: 'no-store', signal: timeoutSignal(REQUEST_TIMEOUT_MS) });
+    if (withReport) reportTimeouts = 0;
     if (!response.ok) return;
     const { state } = await response.json();
-    if (state) {
-      applyRemoteState(state);
-    } else {
-      // Server ist noch leer -> mit dem Zustand dieses Geräts befüllen (nur Admin)
-      await pushStateToServer();
-    }
+    // Antwort von vor dem letzten Tippen: verwerfen, sonst verschwindet die Änderung wieder
+    if (!state || pendingSaves || changesBefore !== changeCount) return;
+    confirmedState = state;
+    applyRemoteState(state);
   } catch (err) {
+    if (withReport && err.name === 'AbortError' && ++reportTimeouts > 1) reportPausedUntil = Date.now() + REPORT_PAUSE_MS;
     console.warn("⚠️ [Elite Systems] Server nicht erreichbar, nutze lokalen Zustand:", err);
   } finally {
     pollInFlight = false;
@@ -386,19 +427,25 @@ export function getState() {
   return currentState;
 }
 
-export async function updateState(partialUpdates) {
-  const newState = {
-    settings: {
-      ...currentState.settings,
-      ...(partialUpdates.settings || {})
-    },
-    screens: {
-      ...currentState.screens,
-      ...(partialUpdates.screens || {})
+/**
+ * Ändert einzelne Einstellungen, z. B. { settings: { snowEnabled: false } }.
+ * @returns {Promise<boolean>} true, wenn der Server gespeichert hat
+ */
+export async function updateState({ settings }) {
+  const patch = { settings: {}, lists: {} };
+  for (const [key, value] of Object.entries(settings)) {
+    if (!LIST_SETTINGS.includes(key)) {
+      patch.settings[key] = value;
+      continue;
     }
-  };
+    const before = currentState.settings[key] || [];
+    patch.lists[key] = {
+      add: value.filter(item => !before.includes(item)),
+      remove: before.filter(item => !value.includes(item))
+    };
+  }
 
-  currentState = newState;
+  currentState = { ...currentState, settings: { ...currentState.settings, ...settings } };
   persistLocal(currentState);
   notifyListeners();
 
@@ -408,7 +455,7 @@ export async function updateState(partialUpdates) {
     } catch (err) { }
   }
 
-  return pushStateToServer();
+  return pushPatchToServer(patch);
 }
 
 /**
@@ -422,21 +469,20 @@ export async function updateScreenMedia(screenNumber, mediaUrl, mediaType = 'ima
   const screenObj = currentState.screens[num] || DEFAULT_STATE.screens[num];
   const now = Date.now();
   const resolvedUrl = mediaUrl ? resolvePlayableMediaUrl(mediaUrl) : null;
-
-  currentState = {
-    ...currentState,
-    screens: {
-      ...currentState.screens,
-      [num]: {
-        ...screenObj,
-        mediaUrl: resolvedUrl,
-        mediaType: mediaType || 'image',
-        imageUrl: resolvedUrl, // Abwärtskompatibilität
-        posterUrl, // erstes Videobild gegen den Schwarzmoment am Schleifenende
-        updatedAt: now
-      }
-    }
+  const newScreen = {
+    ...screenObj,
+    mediaUrl: resolvedUrl,
+    mediaType: mediaType || 'image',
+    imageUrl: resolvedUrl, // Abwärtskompatibilität
+    posterUrl, // erstes Videobild: Notbild und gegen den Schwarzmoment am Schleifenende
+    updatedAt: now,
+    // Wie auf dem Server, damit „Vorherige Karte zurückholen“ sofort die richtige nimmt
+    previous: screenObj.mediaUrl && screenObj.mediaUrl !== resolvedUrl
+      ? { mediaUrl: screenObj.mediaUrl, mediaType: screenObj.mediaType, posterUrl: screenObj.posterUrl || null }
+      : screenObj.previous || null
   };
+
+  currentState = { ...currentState, screens: { ...currentState.screens, [num]: newScreen } };
 
   persistLocal(currentState);
   notifyListeners();
@@ -453,7 +499,7 @@ export async function updateScreenMedia(screenNumber, mediaUrl, mediaType = 'ima
     }));
   }
 
-  return pushStateToServer();
+  return pushPatchToServer({ screens: { [num]: newScreen } });
 }
 
 /**
@@ -473,16 +519,24 @@ export async function resetScreenImage(screenNumber) {
 }
 
 /**
+ * Holt die zuletzt ersetzte Karte zurück (der Server hebt sie als `previous` auf).
+ * @returns {Promise<boolean>} true, wenn der Server gespeichert hat
+ */
+export async function restorePreviousMedia(screenNumber) {
+  const { previous } = currentState.screens[screenNumber] || {};
+  if (!previous) return false;
+  return updateScreenMedia(screenNumber, previous.mediaUrl, previous.mediaType, previous.posterUrl);
+}
+
+/**
  * Lässt es zum Test auf allen Bildschirmen gleichzeitig schneien.
  * @returns {Promise<{ ok: boolean, startsAt: number }>}
  */
 export async function triggerSnowTest() {
+  await saveQueue; // erst wenn nichts mehr wartet, sonst ist der Start schon vorbei
   const startsAt = Math.round(getSyncedTime() + TEST_TRIGGER_LEAD_MS);
   const ok = await updateState({
-    settings: {
-      ...currentState.settings,
-      lastSnowTestTrigger: startsAt
-    }
+    settings: { lastSnowTestTrigger: startsAt }
   });
   return { ok, startsAt };
 }
@@ -500,16 +554,14 @@ export function nextTestStart() {
  * Löst eine Test-Animation aus: Goku/Ruffy laufen synchron von TV 1 nach TV 6,
  * SpongeBob erscheint auf TV 6.
  * @param {'goku'|'ruffy'|'sponge'|'gon'} runner
- * @param {number} [startsAt] Startzeitpunkt (Serverzeit), sonst nextTestStart()
  * @returns {Promise<{ ok: boolean, startsAt: number }>}
  */
-export async function triggerRunnerTest(runner, startsAt = nextTestStart()) {
+export async function triggerRunnerTest(runner) {
+  await saveQueue;
+  const startsAt = nextTestStart();
   const testKey = TEST_KEYS[runner];
   const ok = await updateState({
-    settings: {
-      ...currentState.settings,
-      [testKey]: startsAt
-    }
+    settings: { [testKey]: startsAt }
   });
   return { ok, startsAt };
 }
@@ -521,10 +573,7 @@ export async function triggerRunnerTest(runner, startsAt = nextTestStart()) {
 export async function triggerTvReload() {
   const triggeredAt = Math.round(getSyncedTime());
   const ok = await updateState({
-    settings: {
-      ...currentState.settings,
-      lastReloadTrigger: triggeredAt
-    }
+    settings: { lastReloadTrigger: triggeredAt }
   });
   return { ok, triggeredAt };
 }
@@ -536,7 +585,7 @@ export async function triggerTvReload() {
  */
 export async function fetchTvClients() {
   try {
-    const response = await fetch('/api/clients', { cache: 'no-store', headers: getAdminHeaders() });
+    const response = await fetch('/api/clients', { cache: 'no-store', headers: getAdminHeaders(), signal: timeoutSignal(SAVE_TIMEOUT_MS) });
     if (!response.ok) return null;
     const { clients } = await response.json();
     return clients;

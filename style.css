@@ -358,7 +358,16 @@ body {
 
 .tv-fullscreen-overlay.active {
   display: block;
-  animation: fullscreen-fade-in 0.35s var(--spring-smooth) forwards;
+  animation: fullscreen-fade-in 0.35s var(--spring-smooth);
+}
+
+/* Im Vollbild ist die Übersicht verdeckt. Ganz ausblenden, sonst zeichnet der
+   TV-Browser ihre Weichzeichner bei jedem Videobild unsichtbar mit. */
+.tv-app-shell.vollbild > .apple-mesh-glow,
+.tv-app-shell.vollbild > .tv-header,
+.tv-app-shell.vollbild > .tv-main-content,
+.tv-app-shell.vollbild > .tv-modal {
+  display: none;
 }
 
 /* Mauszeiger des TV-Browsers im Vollbild verstecken, solange niemand
@@ -419,7 +428,8 @@ body {
   align-items: center;
   justify-content: center;
   background: var(--bg-base);
-  position: relative;
+  position: absolute; /* über dem Video, das darunter schon den nächsten Versuch lädt */
+  inset: 0;
   overflow: hidden;
   padding: 40px;
 }
@@ -921,9 +931,9 @@ body {
   bottom: 24px;
   right: 32px;
   padding: 8px 18px;
-  background: rgba(0, 0, 0, 0.7);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: rgba(0, 0, 0, 0.8);
+  backdrop-filter: none; /* liegt über dem laufenden Video, Weichzeichnen kostet dort viel */
+  -webkit-backdrop-filter: none;
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: var(--radius-pill);
   color: #FFFFFF;

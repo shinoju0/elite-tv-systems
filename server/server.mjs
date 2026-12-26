@@ -54,12 +54,9 @@ const MIME = {
 
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
-let currentState = null;
-try {
-  currentState = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
-} catch {
-  currentState = null; // Noch nichts gespeichert -> Clients nutzen ihren Standardzustand
-}
+// null = noch nie etwas gespeichert. Eine beschädigte Datei bricht den Start ab,
+// statt wie „leer“ auszusehen und beim nächsten Speichern alle Karten zu verlieren.
+let currentState = fs.existsSync(STATE_FILE) ? JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')) : null;
 
 const sseClients = new Set();
 const failedAttempts = new Map(); // IP -> { count, lockedUntil }
@@ -142,11 +139,43 @@ async function saveState(state) {
   for (const client of sseClients) client.write(payload);
 }
 
+// Trägt die Änderungen eines Handys in den aktuellen Zustand ein.
+// Gleiche Regeln wie apply_patch in ionos/api.php, dort steht auch das Format.
+function applyPatch(state, patch) {
+  const settings = { ...state?.settings, ...patch.settings };
+  for (const [key, { add = [], remove = [] }] of Object.entries(patch.lists || {})) {
+    const drop = new Set([...add, ...remove].map(String));
+    settings[key] = [...(settings[key] || []).filter(item => !drop.has(String(item))), ...add];
+  }
+  const screens = { ...state?.screens };
+  for (const [number, screen] of Object.entries(patch.screens || {})) {
+    const old = screens[number] || {};
+    const replaced = old.mediaUrl && old.mediaUrl !== screen.mediaUrl;
+    screens[number] = {
+      ...screen,
+      previous: replaced
+        ? { mediaUrl: old.mediaUrl, mediaType: old.mediaType || 'image', posterUrl: old.posterUrl || null }
+        : old.previous || null
+    };
+  }
+  return { settings, screens };
+}
+
+const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+function isValidPatch(patch) {
+  if (!isObject(patch)) return false;
+  const { settings = {}, lists = {}, screens = {} } = patch;
+  return isObject(settings) && isObject(lists) && isObject(screens) &&
+    Object.values(lists).every(c => isObject(c) && Array.isArray(c.add || []) && Array.isArray(c.remove || [])) &&
+    Object.entries(screens).every(([number, screen]) => /^[1-6]$/.test(number) && isObject(screen));
+}
+
 // Alte Uploads löschen, sobald sie im Zustand nicht mehr vorkommen.
 // Frische Dateien bleiben verschont: zwischen Upload und Zustands-Update liegen ein paar Sekunden.
 async function cleanupMedia() {
   const stateJson = JSON.stringify(currentState || {});
-  const cutoff = Date.now() - 10 * 60 * 1000;
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
   const files = await fsp.readdir(MEDIA_DIR);
   for (const name of files) {
     if (stateJson.includes(`/media/${name}`)) continue;
@@ -247,12 +276,11 @@ async function handleApi(req, res, url) {
     if (!requireAdmin(req, res)) return;
     const raw = await readBody(req, MAX_STATE_BYTES);
     const body = JSON.parse(raw.toString('utf8'));
-    if (!body || typeof body !== 'object' || !body.screens || !body.settings) {
-      return sendJson(res, 400, { error: 'Ungültiger Zustand' });
-    }
-    await saveState({ settings: body.settings, screens: body.screens });
+    if (body && !body.patch) return sendJson(res, 409, { error: 'Diese Seite ist veraltet, bitte neu laden' });
+    if (!isValidPatch(body?.patch)) return sendJson(res, 400, { error: 'Ungültige Änderung' });
+    await saveState(applyPatch(currentState, body.patch));
     cleanupMedia().catch(() => { });
-    return sendJson(res, 200, { ok: true });
+    return sendJson(res, 200, { ok: true, state: currentState });
   }
 
   if (url.pathname === '/api/events' && req.method === 'GET') {
