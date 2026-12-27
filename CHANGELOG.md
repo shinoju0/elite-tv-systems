@@ -9,6 +9,7 @@ Das Admin-Panel öffnet sich auf dem Handy unter derselben Adresse wie die TVs.
 
 ## 27.12.2026 – „Heute nicht da“ entfernt, Überschriften im Admin sichtbar
 
+- 🔖 Das Standardbild ohne Karte („Elite Systems / SPEISEKARTE“) zeigt jetzt darunter groß in Orange **„V2“**.
 - 👀 Die Überschriften im Admin („Globale Effekte“, „Speisekarten & Videos“ samt Erklärtext) sind jetzt zu sehen. Bisher lag der farbige Hintergrund darüber, dort war nur eine leere Fläche.
 - 🗑️ Der Abschnitt **„Heute nicht da“** (Gerichte antippen und rot durchstreichen) ist aus dem Admin raus. Die roten Striche auf den TVs sind damit auch weg, sonst wäre ein noch abgehaktes Gericht für immer durchgestrichen geblieben.
 

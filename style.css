@@ -548,6 +548,14 @@ body {
   -webkit-text-fill-color: transparent;
 }
 
+.clean-menu-version {
+  margin-top: 14px;
+  font-size: clamp(36px, 4vw, 72px);
+  font-weight: 800;
+  line-height: 1;
+  color: var(--brand-orange);
+}
+
 .clean-menu-divider {
   width: 80px;
   height: 3px;

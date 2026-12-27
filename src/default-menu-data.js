@@ -41,6 +41,7 @@ export function renderDefaultMenuHTML(screenNumber, isThumbnail = false) {
 
         <!-- Cleanes Speisekarte Zentrum in edler Apple-Typografie -->
         <h1 class="clean-menu-title">SPEISEKARTE</h1>
+        <div class="clean-menu-version">V2</div>
 
         <div class="clean-menu-divider"></div>
 
