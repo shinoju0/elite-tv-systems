@@ -16,7 +16,6 @@ import { initSnowEngine, setSnowActiveScreen } from './snow-engine.js';
 import { initRunnerEngine, setRunnerActiveScreen } from './runner-engine.js';
 import { initHalloweenEngine, setHalloweenActiveScreen } from './halloween-engine.js';
 import { initChristmasEngine, setChristmasActiveScreen } from './christmas-engine.js';
-import { initSoldOutEngine, setSoldOutActiveScreen } from './sold-out-engine.js';
 import { renderDefaultMenuHTML } from './default-menu-data.js';
 import {
   resolvePlayableMediaUrl,
@@ -131,9 +130,6 @@ export function initTVDashboard() {
 
         <!-- 3. Clean 'Speisekarte' Platzhalter (100% SVG-frei) -->
         <div id="fullscreen-default-menu" class="fullscreen-media fullscreen-default-wrapper" style="display:none;"></div>
-
-        <!-- 3b. Heute nicht da: rot durchgestrichene Gerichte (Liste im Admin-Panel) -->
-        <div class="elite-soldout-layer"></div>
 
         <!-- 4. Schneefall (überlagert Video und Bild, auf allen TVs gleichzeitig) -->
         <div class="elite-snow-layer"></div>
@@ -319,7 +315,6 @@ export function initTVDashboard() {
   initRunnerEngine(fullscreenView, currentAssignedScreen);
   initHalloweenEngine(fullscreenView, currentAssignedScreen);
   initChristmasEngine(fullscreenView, currentAssignedScreen);
-  initSoldOutEngine(fullscreenView, currentAssignedScreen);
 
   // State-Abonnement
   subscribeToState((state) => {
@@ -505,7 +500,6 @@ export function enterFullscreenMode(screenNumber) {
   setRunnerActiveScreen(num);
   setHalloweenActiveScreen(num);
   setChristmasActiveScreen(num);
-  setSoldOutActiveScreen(num);
   setTvView('vollbild');
   console.log(`📺 [Elite Systems] Bildschirm ${num} im Vollbild-Modus gestartet.`);
 }
@@ -531,7 +525,6 @@ export function exitFullscreenMode() {
   setRunnerActiveScreen(null);
   setHalloweenActiveScreen(null);
   setChristmasActiveScreen(null);
-  setSoldOutActiveScreen(null);
   setTvView('übersicht');
 
   // Kacheln neu rendern, damit Thumbnail-Videos wieder starten
@@ -579,8 +572,7 @@ async function updateFullscreenMedia(state) {
       if (!videoEl.getAttribute('src')) return;
       console.warn("⚠️ Fehler beim Abspielen des Videos (Code: " + (videoEl.error ? videoEl.error.code : 'unknown') + "):", e);
       // Statt Schwarz das Standbild der Karte zeigen und später erneut versuchen
-      // (z. B. nach kurzem WLAN-Aussetzer). Das Video-Element bleibt sichtbar
-      // darunter, damit auch die roten Striche stehen bleiben.
+      // (z. B. nach kurzem WLAN-Aussetzer). Das Video-Element bleibt sichtbar darunter.
       videoSourceUrl = null;
       videoEl.removeAttribute('src');
       videoEl.load();

@@ -7,6 +7,10 @@ Das Admin-Panel öffnet sich auf dem Handy unter derselben Adresse wie die TVs.
 
 ---
 
+## 27.12.2026 – „Heute nicht da“ entfernt
+
+- 🗑️ Der Abschnitt **„Heute nicht da“** (Gerichte antippen und rot durchstreichen) ist aus dem Admin raus. Die roten Striche auf den TVs sind damit auch weg, sonst wäre ein noch abgehaktes Gericht für immer durchgestrichen geblieben.
+
 ## 26.12.2026 – Notbild statt Schwarz, Karten besser geschützt
 
 - 🖼️ **Notbild:** Lädt ein Video nicht, zeigt der TV jetzt das erste Bild des Videos, also die echte Speisekarte samt roten Strichen. Vorher war der TV schwarz oder zeigte nur „SPEISEKARTE“. Kommt gar kein Bild an, erscheint nach 10 s der Platzhalter statt Schwarz. Der TV versucht es von selbst weiter, auch bei Fotos.

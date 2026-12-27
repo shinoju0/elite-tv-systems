@@ -36,7 +36,7 @@ function timeoutSignal(ms) {
 }
 
 // Listen gehen als „rein/raus“ an den Server, damit zwei Handys sich nichts überschreiben
-const LIST_SETTINGS = ['soldOut', 'effectsOffScreens'];
+const LIST_SETTINGS = ['effectsOffScreens'];
 const SESSION_PIN_KEY = 'elite_admin_pin';
 const DEVICE_ID_KEY = 'elite_tv_device_id';
 const ASSIGNED_SCREEN_KEY = 'elite_tv_assigned_screen';
@@ -180,7 +180,6 @@ export const DEFAULT_STATE = {
     halloweenEnabled: true,    // Netze, Kürbisse und Spinnen auf allen TVs (Admin-Schalter)
     christmasEnabled: false,   // Weihnachts-Deko und Dauerschnee auf allen TVs (Admin-Schalter)
     effectsOffScreens: [],     // TV-Nummern, auf denen keine Effekte laufen (Admin „Effekte pro TV“)
-    soldOut: [],               // „Heute nicht da“: Kennungen aus sold-out-data.js, auf den TVs rot durchgestrichen
     lastReloadTrigger: 0
   },
   screens: {
