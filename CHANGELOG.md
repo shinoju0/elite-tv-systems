@@ -7,8 +7,9 @@ Das Admin-Panel öffnet sich auf dem Handy unter derselben Adresse wie die TVs.
 
 ---
 
-## 27.12.2026 – „Heute nicht da“ entfernt
+## 27.12.2026 – „Heute nicht da“ entfernt, Überschriften im Admin sichtbar
 
+- 👀 Die Überschriften im Admin („Globale Effekte“, „Speisekarten & Videos“ samt Erklärtext) sind jetzt zu sehen. Bisher lag der farbige Hintergrund darüber, dort war nur eine leere Fläche.
 - 🗑️ Der Abschnitt **„Heute nicht da“** (Gerichte antippen und rot durchstreichen) ist aus dem Admin raus. Die roten Striche auf den TVs sind damit auch weg, sonst wäre ein noch abgehaktes Gericht für immer durchgestrichen geblieben.
 
 ## 26.12.2026 – Notbild statt Schwarz, Karten besser geschützt

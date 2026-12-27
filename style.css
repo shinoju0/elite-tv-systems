@@ -1584,7 +1584,10 @@ body {
   cursor: pointer;
 }
 
+/* Über dem festen Hintergrund (.apple-mesh-glow), sonst sind die Überschriften verdeckt */
 .mobile-scroll-content {
+  position: relative;
+  z-index: 1;
   padding: 18px 16px 40px;
   max-width: 580px;
   margin: 0 auto;
